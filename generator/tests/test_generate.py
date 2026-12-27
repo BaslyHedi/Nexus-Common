@@ -66,6 +66,30 @@ class Validation(unittest.TestCase):
         self.rejects('0 to 255', lambda m: m['status_codes']['crc_error'].update(code=256))
         self.rejects('must be 0', lambda m: m['status_codes']['idle'].update(code=9))
 
+    def test_signals(self):
+        def signal(name, **values):
+            return lambda m: m['messages']['motion_state']['signals'][name].update(values)
+        self.rejects('already used by speed', signal('steering_angle', start=15))
+        self.rejects('last one of a frame', signal('stop_counter', bits=5))
+        self.rejects('0 to 3', signal('mode', values={'standby': 4}))
+        self.rejects('used twice', signal('mode', values={'standby': 0, 'manual': 0}))
+        self.rejects('0 to 255', signal('pack_voltage', invalid=256))
+        self.rejects('above 0', signal('speed', factor=0))
+        self.rejects('not a number', signal('speed', offset='5'))
+        self.rejects('has its signals here', lambda m: m['messages']['motion_state'].pop('signals'))
+        self.rejects('has its signals here', lambda m: m['messages']['test_state'].update(
+            signals=m['messages']['motion_state']['signals']))
+
+    def test_faults_and_commands(self):
+        self.rejects('already used by', lambda m: m['faults']['wheel_stalled'].update(bit=0))
+        self.rejects('0 to 23', lambda m: m['faults']['wheel_stalled'].update(bit=24))
+        self.rejects('true or false', lambda m: m['faults']['wheel_stalled'].update(stops_vehicle='no'))
+        self.rejects('of one length', lambda m: m['messages']['fault_state']['signals']['stored'].update(bits=16))
+        self.rejects('1 to 32767', lambda m: m['commands']['enter_manual'].update(number=0))
+        self.rejects('1 to 32767', lambda m: m['commands']['enter_manual'].update(number=65531))
+        self.rejects('0 to 7', lambda m: m['commands']['emergency_stop'].update(priority=8))
+        self.rejects('not a client of', lambda m: m['commands']['enter_manual'].update(client=['rt']))
+
     def test_key_written_twice(self):
         with self.assertRaisesRegex(generate.MatrixError, 'written twice'):
             generate.load('version: 0.1.0\nversion: 0.2.0\n')
@@ -78,6 +102,23 @@ class Values(unittest.TestCase):
     def test_can_id_of_the_specification_example(self):
         # Cyphal Specification v1.0, heartbeat of node 42 at nominal priority.
         self.assertEqual(generate.message_can_id(self.matrix, 7509, 42), 0x107D552A)
+
+    def test_can_ids_of_a_command(self):
+        # Cyphal Specification v1.0, the GetInfo request of node 123 to node 42, then our own commands.
+        self.assertEqual(generate.request_can_id(4, 430, 123, 42), 0x136B957B)
+        self.assertEqual(generate.request_can_id(4, 435, 20, 10), 0x136CC514)
+        self.assertEqual(generate.request_can_id(1, 435, 20, 10), 0x076CC514)
+
+    def test_scaling(self):
+        voltage = self.matrix['messages']['motion_state']['signals']['pack_voltage']
+        self.assertAlmostEqual(generate.physical(voltage, 0), 5.0)
+        self.assertAlmostEqual(generate.physical(voltage, 254), 17.7)
+        self.assertEqual({k: generate.payload_size(v) for k, v in self.matrix['messages'].items() if 'signals' in v},
+                         {'motion_request': 4, 'motion_state': 7, 'fault_state': 6})
+
+    def test_each_define_is_written_once(self):
+        names = [line.split()[1] for line in generate.header(self.matrix).splitlines() if line.startswith('#define')]
+        self.assertEqual(len(names), len(set(names)))
 
     def test_bit_timing(self):
         nodes = self.matrix['nodes']
@@ -97,6 +138,10 @@ class Header(unittest.TestCase):
 #if NEXUS_CAN_VERSION_MAJOR != PIN_MAJOR
 #error "wrong CAN matrix version"
 #endif
+#if NEXUS_CAN_COMMAND_EMERGENCY_STOP != 3 || NEXUS_CAN_SIGNAL_MOTION_STATE_MODE_VALUE_FAULT != 2
+#error "wrong value"
+#endif
+const float volt = 200 * NEXUS_CAN_SIGNAL_MOTION_STATE_PACK_VOLTAGE_FACTOR + NEXUS_CAN_SIGNAL_MOTION_STATE_PACK_VOLTAGE_OFFSET;
 const char *name = NEXUS_CAN_REGISTER_VERSION_APPLICATION;
 '''
 

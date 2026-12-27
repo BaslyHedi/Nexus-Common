@@ -1,13 +1,13 @@
 # The NEXUS CAN matrix: the source of docs/can-matrix.md and of the C header (SW-14).
 # After a change: python3 generator/generate.py --write
-# Phase 1 scope: flashing, heartbeat, version and the bus test messages. The messages that drive come in Phase 2.
+# Phase 1: flashing, heartbeat, version and the bus test messages. Phase 2: the messages and the commands that drive (SW-25).
 
-version: 0.3.0        # the version of the whole repository, tag v<version> (SW-22)
+version: 0.4.0        # the version of the whole repository, tag v<version> (SW-22)
 
 bus:
   protocol: classic-can
   bitrate: 500000     # bit/s
-  priority: 4         # Cyphal priority of every message, 4 = nominal
+  priority: 4         # Cyphal priority of every message and service, 4 = nominal. A command may have its own
   # In time quanta, after the sync segment of 1. docs/bus-timing.md gives the reasons.
   timing: {prop_seg: 6, phase_seg1: 7, phase_seg2: 2, sjw: 2}
 
@@ -39,6 +39,51 @@ messages:
   test_speed_echo:        {id: 1101, type: uavcan.si.unit.velocity.Scalar.1.0, from: rt, to: linux, period_ms: 100, description: "The speed last received, in m/s"}
   test_steering_echo:     {id: 1102, type: uavcan.si.unit.angle.Scalar.1.0, from: rt, to: linux, period_ms: 100, description: "The steering angle last received, in rad"}
 
+# The messages that drive. The nexus types are our own: Cyphal has none for a curvature or a steering angle.
+# Their subject IDs are below the ones of the test messages: at the same priority, the lower ID wins the bus.
+# signals: the fields of the type. start and bits place a signal in the payload, bit 0 is the lowest bit of byte 0 and
+# a longer signal is little-endian, as Cyphal has it. A payload is one frame, 7 bytes at most.
+#   physical value = raw value * factor + offset. Without them the factor is 1 and the offset 0.
+#   invalid: the raw value that means "no measurement". values: the names of the raw values.
+# on_change: true marks a message that is sent at once when its content changes, besides its period.
+  motion_request:
+    {id: 100, type: nexus.drive.MotionRequest.0.1, from: linux, to: rt, period_ms: 50, description: "The motion asked of the vehicle, a speed of zero included",
+     signals: {
+       speed:     {start: 0, bits: 16, signed: true, factor: 0.001, unit: m/s, description: "Speed of the vehicle, positive is forward"},
+       curvature: {start: 16, bits: 16, signed: true, factor: 0.001, unit: 1/m, description: "One over the turning radius, zero is straight ahead, positive is to the left"}}}
+  motion_state:
+    {id: 200, type: nexus.drive.MotionState.0.1, from: rt, to: linux, period_ms: 50, description: "The motion, the mode, the pack and the last safe stop",
+     signals: {
+       speed:          {start: 0, bits: 16, signed: true, factor: 0.001, unit: m/s, description: "Measured speed, positive is forward"},
+       steering_angle: {start: 16, bits: 16, signed: true, factor: 0.01, unit: deg, description: "Commanded angle of a single wheel in the middle of the front axle, positive is to the left"},
+       pack_voltage:   {start: 32, bits: 8, factor: 0.05, offset: 5, invalid: 255, unit: V, description: "Measured pack voltage"},
+       mode:           {start: 40, bits: 2, values: {standby: 0, manual: 1, fault: 2}, description: "Mode of the vehicle"},
+       low_pack:       {start: 42, bits: 1, description: "1 while the pack is low"},
+       empty_pack:     {start: 43, bits: 1, description: "1 from an empty pack until the next power-up"},
+       stop_reason:    {start: 48, bits: 4, values: {none: 0, motion_request_timeout: 1, emergency_stop: 2, standby_request: 3, fault: 4, empty_pack: 5, reset: 6}, description: "Reason of the last safe stop"},
+       stop_counter:   {start: 52, bits: 4, description: "One higher with each safe stop, 0 follows 15: tells two stops with one reason apart"}}}
+  fault_state:
+    {id: 201, type: nexus.drive.FaultState.0.1, from: rt, to: linux, period_ms: 1000, on_change: true, description: "The faults of the RT-Node, one bit each, numbered in faults",
+     signals: {
+       present: {start: 0, bits: 24, description: "The faults that are there now"},
+       stored:  {start: 24, bits: 24, description: "The faults seen since they were last cleared"}}}
+
+# The faults of the RT-Node. bit: the place in both signals of fault_state, never reused.
+# stops_vehicle: true sends the vehicle to the fault mode, false only reports.
+faults:
+  motor_driver_i2c: {bit: 0, stops_vehicle: true, description: "The I2C accesses to the motor driver fail"}
+  wheel_stalled:    {bit: 1, stops_vehicle: true, description: "A rear wheel stays stationary against a speed command"}
+  pack_measurement: {bit: 2, stops_vehicle: true, description: "The measurement of the pack voltage fails"}
+
+# The commands of our own in the service execute_command, answered by the RT-Node. Cyphal leaves us the numbers 0 to 32767;
+# 0 stays free, since missing bytes are read as zero. The software update keeps its number of the standard, 65533.
+# client: the nodes that may ask, each other one gets the answer "not authorized".
+# The answer "success" means accepted: the mode is the one in motion_state.
+commands:
+  enter_standby:  {number: 1, client: [linux], description: "Stop, then standby. Out of the fault mode only when each fault is gone"}
+  enter_manual:   {number: 2, client: [linux], description: "From standby to manual, with a motion request of speed zero"}
+  emergency_stop: {number: 3, client: [linux, linux_flasher, tester], priority: 1, description: "Safe stop, never refused. Repeated until the mode is not manual"}
+
 # server: the nodes that answer. client: the nodes that ask. The roles swap in an update: the RT-Node asks for the file.
 services:
   register_access: {id: 384, type: uavcan.register.Access.1.0, server: [rt], client: [tester, linux_flasher], description: "Read a version register"}
@@ -46,7 +91,7 @@ services:
   file_get_info:   {id: 405, type: uavcan.file.GetInfo.0.2, server: [tester, linux_flasher], client: [rt], description: "Size of the image"}
   file_read:       {id: 408, type: uavcan.file.Read.1.1, server: [tester, linux_flasher], client: [rt], description: "One block of the image"}
   node_get_info:   {id: 430, type: uavcan.node.GetInfo.1.0, server: [rt, linux, linux_flasher, tester], client: [tester], description: "Name and version of a node"}
-  execute_command: {id: 435, type: uavcan.node.ExecuteCommand.1.3, server: [rt], client: [tester, linux_flasher], description: "Software-update request"}
+  execute_command: {id: 435, type: uavcan.node.ExecuteCommand.1.3, server: [rt], client: [linux, tester, linux_flasher], description: "Software-update request, and the commands that drive"}
 
 # The version registers of the RT-Node (SW-13).
 registers:

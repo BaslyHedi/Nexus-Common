@@ -5,12 +5,12 @@
 
 /**
  * @file      cyphal/include/nexus/cyphal/types/execute_command.hpp
- * @brief     uavcan.node.ExecuteCommand 1.3: the request read, the response written.
+ * @brief     uavcan.node.ExecuteCommand 1.3: the request and the response, read and written.
  *
  * Element:   none, shared by the bootloader, the application and the Linux programs
  * Decisions: SW-02, SW-03, SW-22
  *
- * Cyphal Specification v1.0, section 6.4.1.1. The optional output of the response stays empty.
+ * Cyphal Specification v1.0, section 6.4.1.1. The optional output of the response is not used.
  */
 
 #ifndef NEXUS_CYPHAL_INCLUDE_NEXUS_CYPHAL_TYPES_EXECUTE_COMMAND_HPP
@@ -50,6 +50,21 @@ constexpr Request deserialize(const Bytes& payload) noexcept
     return request;
 }
 
+inline constexpr std::size_t parameterCapacity = 255U;
+inline constexpr std::size_t requestCapacity = 2U + 1U + parameterCapacity;
+
+/* A longer parameter is cut. */
+constexpr Writer<requestCapacity> serialize(const Request& request) noexcept
+{
+    Writer<requestCapacity> out;
+    const std::size_t length =
+        (request.parameter.size < parameterCapacity) ? request.parameter.size : parameterCapacity;
+    out.integer(request.command, 2U);
+    out.byte(static_cast<std::uint8_t>(length));
+    out.bytes(Bytes{request.parameter.data, length});
+    return out;
+}
+
 inline constexpr std::size_t responseSize = 2U;
 
 constexpr Writer<responseSize> serialize(Status status) noexcept
@@ -58,6 +73,13 @@ constexpr Writer<responseSize> serialize(Status status) noexcept
     out.byte(static_cast<std::uint8_t>(status));
     out.byte(0U);  /* the length of the output */
     return out;
+}
+
+/* The status of a response. Its output is ignored. A status of a later version keeps its number. */
+constexpr Status deserializeResponse(const Bytes& payload) noexcept
+{
+    Reader in(payload.data, payload.size);
+    return static_cast<Status>(in.integer(1U));
 }
 
 }  /* namespace nexus::cyphal::command */

@@ -9,6 +9,7 @@
 Needs PyYAML.
 """
 import argparse
+import math
 import re
 import sys
 from pathlib import Path
@@ -25,6 +26,8 @@ SERVICE_ID_MAX = 511     # 9 bits
 UNREGULATED_SUBJECT_MAX = 6143
 PRIORITY_MAX = 7
 STATUS_CODE_MAX = 255
+COMMAND_MAX = 32767       # uavcan.node.ExecuteCommand: the numbers above are not for the user
+FRAME_BITS = 56           # a classic CAN frame less the tail byte
 FIRST_FAILURE = 16        # a status code from here on is a failure
 TOOL_IDS = (126, 127)    # reserved for diagnostic tools
 HEARTBEAT_PERIOD_MAX_MS = 1000
@@ -35,6 +38,8 @@ VERSION = re.compile(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)')
 TYPE = re.compile(r'[A-Za-z_]\w*(\.[A-Za-z_]\w*)+\.\d+\.\d+')
 ALIAS = re.compile(r'[A-Za-z][A-Za-z0-9-]*')
 NODE_NAME = re.compile(r'[a-z0-9._-]{1,50}')
+OWN_TYPE = 'nexus.'       # the types of our own, whose signals are in the matrix
+UNIT = re.compile(r'[A-Za-z0-9/%]+')
 REGISTER = re.compile(r'[a-z][a-z0-9_]*(\.[a-z0-9_]+)+')
 
 
@@ -91,8 +96,66 @@ def _entries(section, entries, required, unique, optional=()):
         seen[value] = key
 
 
+def _number(where, value):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise MatrixError(f'{where}: {value!r} is not a number')
+
+
+def _signals(where, signals):
+    if not isinstance(signals, dict) or not signals:
+        raise MatrixError(f'{where}: expected at least one entry')
+    owner = {}
+    for key, signal in signals.items():
+        here = f'{where}.{key}'
+        _text(here, key, KEY)
+        _fields(here, signal, ('start', 'bits', 'description'), ('signed', 'factor', 'offset', 'unit', 'invalid', 'values'))
+        _text(f'{here}.description', signal['description'])
+        _integer(f'{here}.start', signal['start'], 0, FRAME_BITS - 1)
+        _integer(f'{here}.bits', signal['bits'], 1, 32)
+        if signal['start'] + signal['bits'] > FRAME_BITS:
+            raise MatrixError(f'{here}: ends after bit {FRAME_BITS - 1}, the last one of a frame')
+        for bit in range(signal['start'], signal['start'] + signal['bits']):
+            if bit in owner:
+                raise MatrixError(f'{here}: bit {bit} is already used by {owner[bit]}')
+            owner[bit] = key
+        if type(signal.get('signed', False)) is not bool:
+            raise MatrixError(f'{here}.signed: expected true or false')
+        for name in ('factor', 'offset'):
+            _number(f'{here}.{name}', signal.get(name, 1))
+        if signal.get('factor', 1) <= 0:
+            raise MatrixError(f'{here}.factor: must be above 0')
+        if 'unit' in signal:
+            _text(f'{here}.unit', signal['unit'], UNIT)
+        low, high = raw_range(signal)
+        if 'invalid' in signal:
+            _integer(f'{here}.invalid', signal['invalid'], low, high)
+        if 'values' in signal:
+            if not isinstance(signal['values'], dict) or not signal['values']:
+                raise MatrixError(f'{here}.values: expected at least one entry')
+            for name, value in signal['values'].items():
+                _text(f'{here}.values', name, KEY)
+                _integer(f'{here}.values.{name}', value, low, high)
+            if len(set(signal['values'].values())) != len(signal['values']):
+                raise MatrixError(f'{here}.values: a value is used twice')
+
+
+def raw_range(signal):
+    bits = signal['bits']
+    return (-(1 << bits - 1), (1 << bits - 1) - 1) if signal.get('signed', False) else (0, (1 << bits) - 1)
+
+
+def physical(signal, raw):
+    return raw * signal.get('factor', 1) + signal.get('offset', 0)
+
+
+def payload_size(message):
+    """In bytes."""
+    return (max(s['start'] + s['bits'] for s in message['signals'].values()) + 7) // 8
+
+
 def validate(m):
-    _fields('matrix', m, ('version', 'bus', 'heartbeat', 'nodes', 'subjects', 'messages', 'services', 'registers', 'status_codes'))
+    _fields('matrix', m, ('version', 'bus', 'heartbeat', 'nodes', 'subjects', 'messages', 'faults', 'commands',
+                          'services', 'registers', 'status_codes'))
     _text('version', m['version'], VERSION)
 
     _fields('bus', m['bus'], ('protocol', 'bitrate', 'priority', 'timing'))
@@ -148,7 +211,8 @@ def validate(m):
     if 'heartbeat' not in m['subjects']:
         raise MatrixError('subjects: missing heartbeat')
 
-    _entries('messages', m['messages'], ('id', 'type', 'from', 'to', 'period_ms', 'description'), 'id')
+    _entries('messages', m['messages'], ('id', 'type', 'from', 'to', 'period_ms', 'description'), 'id',
+             ('signals', 'on_change'))
     for key, message in m['messages'].items():
         where = f'messages.{key}'
         _integer(f'{where}.id', message['id'], 0, UNREGULATED_SUBJECT_MAX)
@@ -163,6 +227,31 @@ def validate(m):
             raise MatrixError(f'{where}: the name is already used in subjects')
         if message['id'] in [subject['id'] for subject in m['subjects'].values()]:
             raise MatrixError(f'{where}: id {message["id"]} is already used in subjects')
+        if type(message.get('on_change', False)) is not bool:
+            raise MatrixError(f'{where}.on_change: expected true or false')
+        if message['type'].startswith(OWN_TYPE) != ('signals' in message):
+            raise MatrixError(f'{where}: a {OWN_TYPE} type has its signals here, and no other type has')
+        if 'signals' in message:
+            _signals(f'{where}.signals', message['signals'])
+
+    _entries('faults', m['faults'], ('bit', 'stops_vehicle', 'description'), 'bit')
+    places = m['messages'].get('fault_state', {}).get('signals', {})
+    if set(places) != {'present', 'stored'} or places['present']['bits'] != places['stored']['bits']:
+        raise MatrixError('messages.fault_state: expected the signals present and stored, of one length')
+    for key, fault in m['faults'].items():
+        _integer(f'faults.{key}.bit', fault['bit'], 0, places['present']['bits'] - 1)
+        if type(fault['stops_vehicle']) is not bool:
+            raise MatrixError(f'faults.{key}.stops_vehicle: expected true or false')
+
+    _entries('commands', m['commands'], ('number', 'client', 'description'), 'number', ('priority',))
+    for key, command in m['commands'].items():
+        _integer(f'commands.{key}.number', command['number'], 1, COMMAND_MAX)
+        _integer(f'commands.{key}.priority', command.get('priority', 0), 0, PRIORITY_MAX)
+        if not isinstance(command['client'], list) or not command['client']:
+            raise MatrixError(f'commands.{key}.client: expected a list of nodes')
+        for node in command['client']:
+            if node not in m['services'].get('execute_command', {}).get('client', []):
+                raise MatrixError(f'commands.{key}.client: "{node}" is not a client of services.execute_command')
 
     _entries('registers', m['registers'], ('name', 'description'), 'name')
     for key, register in m['registers'].items():
@@ -200,6 +289,34 @@ def message_can_id(m, subject, node):
     return m['bus']['priority'] << 26 | 0b11 << 21 | subject << 8 | node
 
 
+def request_can_id(priority, service, client, server):
+    """The 29-bit CAN ID of a service request: priority, service, request, service-ID, server, client."""
+    return priority << 26 | 0b11 << 24 | service << 14 | server << 7 | client
+
+
+def command_priority(m, command):
+    return command.get('priority', m['bus']['priority'])
+
+
+def signal_defines(m):
+    for key, message in m['messages'].items():
+        if 'signals' not in message:
+            continue
+        yield f'SIZE_{key.upper()}', f'{payload_size(message)}U'
+        for name, signal in message['signals'].items():
+            prefix = f'SIGNAL_{key.upper()}_{name.upper()}'
+            yield f'{prefix}_START', f'{signal["start"]}U'
+            yield f'{prefix}_BITS', f'{signal["bits"]}U'
+            yield f'{prefix}_SIGNED', f'{int(signal.get("signed", False))}U'
+            if 'unit' in signal:
+                yield f'{prefix}_FACTOR', f'{float(signal.get("factor", 1))!r}F'
+                yield f'{prefix}_OFFSET', f'{float(signal.get("offset", 0))!r}F'
+            if 'invalid' in signal:
+                yield f'{prefix}_INVALID', f'{signal["invalid"]}'
+            for value, raw in signal.get('values', {}).items():
+                yield f'{prefix}_VALUE_{value.upper()}', f'{raw}'
+
+
 def load(text):
     try:
         matrix = yaml.load(text, Loader=Loader)
@@ -231,6 +348,16 @@ def header(m):
             (f'SUBJECT_{k.upper()}', f'{v["id"]}U') for k, v in m['messages'].items()]),
         ('Periods of these messages', [
             (f'PERIOD_{k.upper()}_MS', f'{v["period_ms"]}U') for k, v in m['messages'].items()]),
+        ('Payload of the messages with types of our own: size in bytes, first bit and length of each signal. '
+         'Physical value = raw value * FACTOR + OFFSET.', list(signal_defines(m))),
+        ('Faults: the bit in the signals present and stored of fault_state, and whether it stops the vehicle', [
+            define for k, v in m['faults'].items()
+            for define in ((f'FAULT_{k.upper()}_BIT', f'{v["bit"]}U'),
+                           (f'FAULT_{k.upper()}_STOPS_VEHICLE', f'{int(v["stops_vehicle"])}U'))]),
+        ('Commands of our own in the service execute_command, and the priority of their transfers', [
+            define for k, v in m['commands'].items()
+            for define in ((f'COMMAND_{k.upper()}', f'{v["number"]}U'),
+                           (f'COMMAND_{k.upper()}_PRIORITY', f'{command_priority(m, v)}U'))]),
         ('Service IDs', [(f'SERVICE_{k.upper()}', f'{v["id"]}U') for k, v in m['services'].items()]),
         ('Register names', [(f'REGISTER_{k.upper()}', f'"{v["name"]}"') for k, v in m['registers'].items()]),
         ('Status codes in the heartbeat of the bootloader. A code from FIRST_FAILURE on is a failure.', [
@@ -245,6 +372,23 @@ def header(m):
         lines.append('')
     lines.append('#endif /* NEXUS_CAN_MATRIX_H */')
     return '\n'.join(lines) + '\n'
+
+
+def signal_row(name, signal):
+    low, high = raw_range(signal)
+    raw = f'{"int" if signal.get("signed") else "uint"}{signal["bits"]}'
+    if high == signal.get('invalid'):
+        high -= 1
+    span = '-'
+    if 'unit' in signal:
+        span = f'{physical(signal, low):.10g} to {physical(signal, high):.10g} {signal["unit"]}'
+    content = signal['description']
+    if 'values' in signal:
+        content += ': ' + ', '.join(f'{v} = {k}' for k, v in signal['values'].items())
+    if 'invalid' in signal:
+        content += f'. Raw {signal["invalid"]} = no measurement'
+    scale = [f'{signal.get(k, d):g}' if 'unit' in signal else '-' for k, d in (('factor', 1), ('offset', 0))]
+    return str(signal['start']), str(signal['bits']), f'`{name}`', raw, *scale, span, content
 
 
 def table(m):
@@ -264,7 +408,7 @@ def table(m):
                 f'phase 2 {timing["phase_seg2"]}; jump width {timing["sjw"]}'),
         ('Sample point', f'{sample_point(m):g} %'),
         ('Largest oscillator error', f'{tolerance(m):.3f} % at each node'),
-        ('Priority of a message', str(m['bus']['priority'])),
+        ('Priority', f'{m["bus"]["priority"]}, unless a command has its own'),
         ('Heartbeat period', f'{m["heartbeat"]["period_ms"]} ms'),
         ('Node offline after', f'{m["heartbeat"]["offline_timeout_ms"]} ms without a heartbeat')])
     lines += rows('Nodes', ('Node ID', 'Node', 'Name in the node info', 'CAN clock', 'Prescaler', 'CAN ID of its heartbeat', 'Description'),
@@ -281,8 +425,23 @@ def table(m):
     lines += rows('Messages between the RT-Node and the Linux-Node',
                   ('Subject ID', 'CAN ID', 'Name', 'Type', 'From', 'To', 'Period', 'Content'),
                   [(str(v['id']), f'`{message_can_id(m, v["id"], m["nodes"][v["from"]]["id"]):08X}`', f'`{k}`',
-                    f'`{v["type"]}`', alias[v['from']], alias[v['to']], f'{v["period_ms"]} ms', v['description'])
+                    f'`{v["type"]}`', alias[v['from']], alias[v['to']],
+                    f'{v["period_ms"]} ms' + (' and on a change' if v.get('on_change') else ''), v['description'])
                    for k, v in m['messages'].items()])
+    for key, message in m['messages'].items():
+        if 'signals' in message:
+            lines += rows(f'Signals of `{key}`, {payload_size(message)} bytes',
+                          ('First bit', 'Bits', 'Signal', 'Raw', 'Factor', 'Offset', 'Range', 'Content'),
+                          [signal_row(k, v) for k, v in message['signals'].items()])
+    lines += rows('Faults, in the signals `present` and `stored` of `fault_state`', ('Bit', 'Name', 'Stops the vehicle', 'Description'),
+                  [(str(v['bit']), f'`{k}`', 'yes' if v['stops_vehicle'] else '-', v['description'])
+                   for k, v in m['faults'].items()])
+    service, server = m['services']['execute_command']['id'], m['nodes']['rt']['id']
+    lines += rows('Commands to the RT-Node, in the service `execute_command`',
+                  ('Number', 'Name', 'Priority', 'Client, asks', 'CAN ID of the request', 'Description'),
+                  [(str(v['number']), f'`{k}`', str(command_priority(m, v)), ', '.join(alias[n] for n in v['client']),
+                    ', '.join(f'`{request_can_id(command_priority(m, v), service, m["nodes"][n]["id"], server):08X}`'
+                              for n in v['client']), v['description']) for k, v in m['commands'].items()])
     lines += rows('Registers', ('Register', 'Description'),
                   [(f'`{v["name"]}`', v['description']) for v in m['registers'].values()])
     lines += rows('Status codes of the bootloader, in its heartbeat', ('Code', 'Name', 'Failure', 'Description'),

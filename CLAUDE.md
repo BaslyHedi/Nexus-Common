@@ -2,7 +2,7 @@
 
 What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack (`cyphal/`), the contract between the STM32 bootloader and the application (`stm32/`), and the Cyphal flashing client that serves an application image to the bootloader (SW-01).
 
-Produces tagged releases that every other repository pins. Phase 1 scope is flashing, heartbeat, version and the bus test messages (SW-15); the messages that drive are Phase 2.
+Produces tagged releases that every other repository pins. Phase 1 scope is flashing, heartbeat, version and the bus test messages (SW-15). The messages and commands that drive (SW-25) are Phase 2; the test messages stay until test T2.3 has passed.
 
 ## Conventions
 
