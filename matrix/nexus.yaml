@@ -69,7 +69,7 @@ messages:
        stored:  {start: 24, bits: 24, description: "The faults seen since they were last cleared"}}}
 
 # The faults of the RT-Node. bit: the place in both signals of fault_state, never reused.
-# stops_vehicle: true sends the vehicle to the fault mode, false only reports.
+# stops_vehicle: true is a fault, which sends the vehicle to the fault mode; false is a minor fault, which is only reported.
 faults:
   motor_driver_i2c: {bit: 0, stops_vehicle: true, description: "The I2C accesses to the motor driver fail"}
   wheel_stalled:    {bit: 1, stops_vehicle: true, description: "A rear wheel stays stationary against a speed command"}

@@ -1,6 +1,6 @@
 # Nexus-Common
 
-What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack, the contract between the STM32 bootloader and the application, and the Cyphal flashing client that serves an application image to the bootloader (SW-01). It was called Nexus-CAN-Utils up to v0.1.0.
+What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack, the packing of the messages that drive, the contract between the STM32 bootloader and the application, and the Cyphal flashing client that serves an application image to the bootloader (SW-01). It was called Nexus-CAN-Utils up to v0.1.0.
 
 Part of NEXUS. The definition, decisions and phase plan live in
 [Nexus-Platform](https://github.com/BaslyHedi/Nexus-Platform); this repository cites decision IDs (`HW-nn`, `SW-nn`) from there and never restates them.
@@ -13,6 +13,7 @@ Part of NEXUS. The definition, decisions and phase plan live in
 |---|---|---|
 | `matrix/`, `generator/` | the CAN matrix, and the generator of its C header and its table | every program on the bus |
 | [`cyphal/`](cyphal/README.md) | the in-house Cyphal stack, header-only C++17 | the bootloader, the application |
+| [`drive/`](drive/README.md) | the packing of the messages that drive, header-only C++17 | the application, the vehicle gateway |
 | [`stm32/`](stm32/README.md) | the memory map, the version record, the hand-off record, the start record, the image tool | the bootloader, the application |
 | `tests/` | the CMake project of the C and C++ tests | - |
 | `third_party/` | doctest, for the tests only | - |
@@ -44,6 +45,8 @@ python3 -m unittest discover -s generator/tests
 ```
 
 ## Tests
+
+They need PyYAML too, since the build generates the header of the matrix.
 
 ```bash
 git submodule update --init
