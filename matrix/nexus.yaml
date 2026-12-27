@@ -39,7 +39,7 @@ messages:
   test_speed_echo:        {id: 1101, type: uavcan.si.unit.velocity.Scalar.1.0, from: rt, to: linux, period_ms: 100, description: "The speed last received, in m/s"}
   test_steering_echo:     {id: 1102, type: uavcan.si.unit.angle.Scalar.1.0, from: rt, to: linux, period_ms: 100, description: "The steering angle last received, in rad"}
 
-# The messages that drive. The nexus types are our own: Cyphal has none for a curvature or a steering angle.
+# The messages that drive. The nexus types are our own: no public Cyphal type fits (SW-35).
 # Their subject IDs are below the ones of the test messages: at the same priority, the lower ID wins the bus.
 # signals: the fields of the type. start and bits place a signal in the payload, bit 0 is the lowest bit of byte 0 and
 # a longer signal is little-endian, as Cyphal has it. A payload is one frame, 7 bytes at most.
