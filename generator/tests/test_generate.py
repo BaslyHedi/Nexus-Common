@@ -76,6 +76,7 @@ class Validation(unittest.TestCase):
         self.rejects('0 to 255', signal('pack_voltage', invalid=256))
         self.rejects('above 0', signal('speed', factor=0))
         self.rejects('not a number', signal('speed', offset='5'))
+        self.rejects('needs a unit', signal('stop_counter', factor=2))
         self.rejects('has its signals here', lambda m: m['messages']['motion_state'].pop('signals'))
         self.rejects('has its signals here', lambda m: m['messages']['test_state'].update(
             signals=m['messages']['motion_state']['signals']))

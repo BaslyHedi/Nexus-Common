@@ -4,7 +4,7 @@
  */
 
 /*
- * The messages between the applications of the Linux-Node, over MQTT (SW-27, SW-29).
+ * The messages between the applications of the Linux-Node, over MQTT (SW-27, SW-29, SW-36).
  * proto/topics.yaml gives the topic of each message.
  *
  * - Values are physical, with the unit at the end of the name. Only the CAN bus has a factor and an offset.

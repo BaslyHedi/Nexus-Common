@@ -33,7 +33,7 @@ bootloader and the application then move to the new tag together**: no build see
 
 - Software element: the flashing client (Nexus-Physical-02-05). The software requirements derived from its requirements are in [`docs/requirements.md`](docs/requirements.md).
 - Interface definition: the CAN matrix, which is not a software element: [`matrix/nexus.yaml`](matrix/nexus.yaml), readable as [`docs/can-matrix.md`](docs/can-matrix.md), with the reasons of the bit timing in [`docs/bus-timing.md`](docs/bus-timing.md). The bus requirement that cites it is Nexus-Physical-04-R006.
-- Decisions: SW-02 (the Cyphal stack), SW-12 (the memory map in one C header), SW-14 (the matrix and its generator), SW-15 (the test messages), SW-16 (the status codes), SW-17 (the length and the CRC of an image), SW-18 (the hand-off record), SW-22 (this repository), SW-24 (the start record and its status code), SW-25 (the messages that drive), SW-27 (the MQTT topics) and SW-29 (the Protobuf messages). SW-01 (OpenCyphal) governs the flashing client, not implemented yet.
+- Decisions: SW-02 (the Cyphal stack), SW-12 (the memory map in one C header), SW-14 (the matrix and its generator), SW-15 (the test messages), SW-16 (the status codes), SW-17 (the length and the CRC of an image), SW-18 (the hand-off record), SW-22 (this repository), SW-24 (the start record and its status code), SW-25 (the messages that drive), SW-27 and SW-36 (the MQTT topics), SW-29 (the Protobuf messages) and SW-35 (the CAN messages and commands that drive). SW-01 (OpenCyphal) governs the flashing client, not implemented yet.
 
 ## Changing the matrix
 

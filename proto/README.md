@@ -1,6 +1,6 @@
 # Messages between the applications
 
-The Protobuf messages (SW-29) and the MQTT topics (SW-27) of the Linux-Node. The vehicle gateway converts between them and the CAN matrix, so no other application knows the bus.
+The Protobuf messages (SW-29) and the MQTT topics (SW-27) of the Linux-Node, designed in SW-36. The vehicle gateway converts between them and the CAN matrix, so no other application knows the bus.
 
 - [`nexus/v1/drive.proto`](nexus/v1/drive.proto) defines the messages, [`topics.yaml`](topics.yaml) the topic of each one, readable as [`docs/mqtt-topics.md`](../docs/mqtt-topics.md).
 - **An application generates its code in its build**, and commits none of it:

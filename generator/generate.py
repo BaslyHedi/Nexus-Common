@@ -126,6 +126,8 @@ def _signals(where, signals):
             raise MatrixError(f'{here}.factor: must be above 0')
         if 'unit' in signal:
             _text(f'{here}.unit', signal['unit'], UNIT)
+        elif 'factor' in signal or 'offset' in signal:
+            raise MatrixError(f'{here}: a factor or an offset needs a unit')
         low, high = raw_range(signal)
         if 'invalid' in signal:
             _integer(f'{here}.invalid', signal['invalid'], low, high)
