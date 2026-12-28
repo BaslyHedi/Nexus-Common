@@ -22,8 +22,8 @@ package nexus.v1;
 
 /* The motion asked of the vehicle, a speed of zero included. From a source, and from the motion manager. */
 message MotionRequest {
-  uint64 run = 1;             /* start time of the sending program: the sequence begins again with each run */
-  uint32 sequence = 2;        /* one higher with each request of a run, from 1 on */
+  uint64 run = 1;             /* random, chosen when the sending program starts: the sequence begins again with it */
+  uint32 sequence = 2;        /* one higher with each request of a run */
   uint64 origin_time_ns = 3;  /* when the source made the request. The motion manager passes it on unchanged */
   float speed_mps = 4;
   float curvature_per_m = 5;  /* one over the turning radius, zero is straight ahead */
