@@ -1,6 +1,6 @@
 # Nexus-Common
 
-What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack (`cyphal/`), the packing of the messages that drive (`drive/`), the contract between the STM32 bootloader and the application (`stm32/`), and the Cyphal flashing client that serves an application image to the bootloader (SW-01).
+What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack (`cyphal/`), the packing of the messages that drive (`drive/`), the Protobuf messages and MQTT topics of the Linux applications (`proto/`), the contract between the STM32 bootloader and the application (`stm32/`), and the Cyphal flashing client that serves an application image to the bootloader (SW-01).
 
 Produces tagged releases that every other repository pins. Phase 1 scope is flashing, heartbeat, version and the bus test messages (SW-15). The messages and commands that drive (SW-25) are Phase 2; the test messages stay until test T2.3 has passed.
 
@@ -26,6 +26,7 @@ Produces tagged releases that every other repository pins. Phase 1 scope is flas
 - An address, an offset or a record of the STM32 is written once, in `stm32/include/nexus_stm32/` (SW-12). A changed hand-off record needs new reference records in `stm32/reference/`.
 - `cyphal/` is header-only C++17 in the freestanding subset (SW-03): no heap, no exceptions, no RTTI. It builds in the bootloader, in Zephyr and on the PC.
 - `drive/` packs the messages that drive. It takes each position and scale from `nexus_can_matrix.h`: a new signal goes into the matrix first, then into its structure. The bus carries integers, never floats.
+- `proto/` holds the messages between the Linux applications (SW-27, SW-29). A field number is never reused. After a change, run `python3 generator/topics.py --write` and the generator tests; never edit `docs/mqtt-topics.md` by hand. A new fault, mode or stop reason goes into the matrix first, then into `drive.proto`.
 - C and C++ comments are `/* */` only, never `//`. Run the tests of `README.md` after a change.
 
 ## Requirements

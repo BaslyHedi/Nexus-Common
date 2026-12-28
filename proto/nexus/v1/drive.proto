@@ -1,0 +1,144 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * SPDX-FileCopyrightText: 2026 Hedi Basly
+ */
+
+/*
+ * The messages between the applications of the Linux-Node, over MQTT (SW-27, SW-29).
+ * proto/topics.yaml gives the topic of each message.
+ *
+ * - Values are physical, with the unit at the end of the name. Only the CAN bus has a factor and an offset.
+ * - Positive is forward, and to the left.
+ * - Each time is in nanoseconds on the monotonic clock of the Linux-Node. It has no meaning on another computer.
+ * - Zero is never a valid time and never a valid name of an enum: an empty message is old and asks for nothing.
+ * - A field number is never reused. A field that goes leaves a "reserved" line.
+ */
+
+syntax = "proto3";
+
+package nexus.v1;
+
+/* ---- Requests: never retained ---- */
+
+/* The motion asked of the vehicle, a speed of zero included. From a source, and from the motion manager. */
+message MotionRequest {
+  uint64 run = 1;             /* start time of the sending program: the sequence begins again with each run */
+  uint32 sequence = 2;        /* one higher with each request of a run, from 1 on */
+  uint64 origin_time_ns = 3;  /* when the source made the request. The motion manager passes it on unchanged */
+  float speed_mps = 4;
+  float curvature_per_m = 5;  /* one over the turning radius, zero is straight ahead */
+}
+
+/* The modes that can be requested. The fault mode cannot. */
+enum RequestedMode {
+  REQUESTED_MODE_UNSPECIFIED = 0;  /* discarded by the receiver */
+  REQUESTED_MODE_STANDBY = 1;
+  REQUESTED_MODE_MANUAL = 2;
+}
+
+message ModeRequest {
+  uint64 run = 1;             /* as in MotionRequest */
+  uint32 sequence = 2;
+  uint64 origin_time_ns = 3;
+  RequestedMode mode = 4;
+}
+
+/* Each one that arrives is obeyed, however old: the time is for the recording only. */
+message EmergencyStop {
+  uint64 origin_time_ns = 1;
+}
+
+/* ---- States, from the vehicle gateway. time_ns: when the CAN message arrived ---- */
+
+message MotionState {
+  uint64 time_ns = 1;
+  float speed_mps = 2;                /* measured */
+  float steering_angle_deg = 3;       /* commanded, of a single wheel in the middle of the front axle */
+  optional float pack_voltage_v = 4;  /* absent: no measurement */
+}
+
+/* Mode, StopReason and Fault: the number is the one of the CAN matrix plus one. A test compares them. */
+enum Mode {
+  MODE_UNKNOWN = 0;  /* does not count as standby */
+  MODE_STANDBY = 1;
+  MODE_MANUAL = 2;
+  MODE_FAULT = 3;
+}
+
+enum UnknownReason {
+  UNKNOWN_REASON_UNSPECIFIED = 0;  /* the mode is known */
+  UNKNOWN_REASON_RT_NODE_LOST = 1;
+  UNKNOWN_REASON_GATEWAY_LOST = 2;
+}
+
+/*
+ * Published with each motion state, not only on a change: the motion manager waits for a later report of a mode.
+ * The last will of the vehicle gateway is this message with GATEWAY_LOST. Its time is the one of the connection.
+ */
+message ModeState {
+  uint64 time_ns = 1;
+  Mode mode = 2;
+  UnknownReason unknown_reason = 3;
+}
+
+enum ModeResult {
+  MODE_RESULT_UNSPECIFIED = 0;
+  MODE_RESULT_ACCEPTED = 1;  /* the mode is the one in ModeState, which follows */
+  MODE_RESULT_REFUSED = 2;
+  MODE_RESULT_NO_ANSWER = 3;
+}
+
+/* What became of a mode request. A refusal is no fault, and leaves the mode as it is. */
+message ModeAnswer {
+  uint64 time_ns = 1;
+  uint64 request_run = 2;       /* run and sequence of the ModeRequest */
+  uint32 request_sequence = 3;
+  RequestedMode mode = 4;
+  ModeResult result = 5;
+}
+
+/* Pack state, safe stop and fault state are the last known ones while the mode is unknown. */
+
+enum PackLevel {
+  PACK_LEVEL_UNSPECIFIED = 0;
+  PACK_LEVEL_NORMAL = 1;
+  PACK_LEVEL_LOW = 2;
+  PACK_LEVEL_EMPTY = 3;
+}
+
+message PackState {
+  uint64 time_ns = 1;
+  PackLevel level = 2;
+}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  STOP_REASON_NONE = 1;
+  STOP_REASON_MOTION_REQUEST_TIMEOUT = 2;
+  STOP_REASON_EMERGENCY_STOP = 3;
+  STOP_REASON_STANDBY_REQUEST = 4;
+  STOP_REASON_FAULT = 5;
+  STOP_REASON_EMPTY_PACK = 6;
+  STOP_REASON_RESET = 7;
+}
+
+/* The last safe stop. */
+message SafeStop {
+  uint64 time_ns = 1;
+  StopReason reason = 2;
+  uint32 counter = 3;  /* 0 to 15, one higher with each safe stop: tells two stops with one reason apart */
+}
+
+enum Fault {
+  FAULT_UNSPECIFIED = 0;
+  FAULT_MOTOR_DRIVER_I2C = 1;
+  FAULT_WHEEL_STALLED = 2;
+  FAULT_PACK_MEASUREMENT = 3;
+}
+
+/* Faults and minor faults. An empty list: none. */
+message FaultState {
+  uint64 time_ns = 1;
+  repeated Fault present = 2;  /* there now */
+  repeated Fault stored = 3;   /* seen since they were last cleared, the present ones included */
+}

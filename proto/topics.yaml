@@ -1,0 +1,20 @@
+# The MQTT topics of the Linux-Node (SW-27, SW-29): the source of docs/mqtt-topics.md and of the constants for C++ and Rust.
+# After a change: python3 generator/topics.py --write
+#
+# message: a message of proto/nexus/v1/drive.proto.
+# qos: 0 sent once, may be lost; 1 delivered at least once, may arrive twice.
+# retained: the broker keeps the last one for a late subscriber. Never for a source, a request or an answer.
+# period_ms: how often it is sent. Without it, it is sent on an event.
+# The recorder subscribes to nexus/#.
+
+topics:
+  source_operator_motion: {topic: nexus/source/operator/motion, message: MotionRequest, from: remote-gateway, to: motion-manager, qos: 0, retained: false, period_ms: 50, description: "The motion asked by the operator. Another source gets its own topic"}
+  request_motion:         {topic: nexus/request/motion, message: MotionRequest, from: motion-manager, to: vehicle-gateway, qos: 0, retained: false, period_ms: 50, description: "The motion of the active source"}
+  request_mode:           {topic: nexus/request/mode, message: ModeRequest, from: remote-gateway, to: vehicle-gateway, qos: 0, retained: false, description: "The mode asked by the operator"}
+  request_emergency_stop: {topic: nexus/request/emergency-stop, message: EmergencyStop, from: each application, to: vehicle-gateway, qos: 1, retained: false, description: "Safe stop, whatever the age of the message"}
+  state_motion:           {topic: nexus/state/motion, message: MotionState, from: vehicle-gateway, to: each application, qos: 0, retained: false, period_ms: 50, description: "Speed, steering angle and pack voltage"}
+  state_mode:             {topic: nexus/state/mode, message: ModeState, from: vehicle-gateway, to: each application, qos: 1, retained: true, period_ms: 50, description: "The mode, or why it is unknown. Also the last will of the vehicle gateway"}
+  state_mode_answer:      {topic: nexus/state/mode-answer, message: ModeAnswer, from: vehicle-gateway, to: each application, qos: 1, retained: false, description: "After each mode request sent to the RT-Node: accepted, refused or no answer"}
+  state_pack:             {topic: nexus/state/pack, message: PackState, from: vehicle-gateway, to: each application, qos: 1, retained: true, description: "On a change: normal, low or empty"}
+  state_safe_stop:        {topic: nexus/state/safe-stop, message: SafeStop, from: vehicle-gateway, to: each application, qos: 1, retained: true, description: "On a change: the reason of the last safe stop"}
+  state_faults:           {topic: nexus/state/faults, message: FaultState, from: vehicle-gateway, to: each application, qos: 1, retained: true, description: "On a change: the present and the stored faults"}
