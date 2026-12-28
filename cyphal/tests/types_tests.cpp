@@ -79,6 +79,26 @@ TEST_CASE("execute command")
     CHECK(command::deserialize(view(Vector{})).parameter.size == 0U);
 }
 
+TEST_CASE("execute command: the side of the client")
+{
+    command::Request stop;
+    stop.command = 3U;
+    CHECK(bytesOf(command::serialize(stop)) == Vector{3, 0, 0});
+
+    const Vector path = text("app.bin");
+    const Vector update = bytesOf(command::serialize(command::Request{command::beginSoftwareUpdate, view(path)}));
+    const command::Request read = command::deserialize(view(update));
+    CHECK(read.command == command::beginSoftwareUpdate);
+    CHECK(equal(read.parameter, view(path)));
+
+    /* A parameter that is too long is cut. */
+    const Vector tooLong(300U, 'a');
+    CHECK(command::serialize(command::Request{1U, view(tooLong)}).size() == command::requestCapacity);
+
+    CHECK(command::deserializeResponse(view(Vector{5, 0})) == command::Status::badState);
+    CHECK(command::deserializeResponse(view(Vector{2, 1, 'x'})) == command::Status::notAuthorized);
+}
+
 TEST_CASE("file info")
 {
     const Vector path = text("a/b");

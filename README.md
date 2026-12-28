@@ -1,6 +1,6 @@
 # Nexus-Common
 
-What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack, the contract between the STM32 bootloader and the application, and the Cyphal flashing client that serves an application image to the bootloader (SW-01). It was called Nexus-CAN-Utils up to v0.1.0.
+What the NEXUS programs share (SW-22): the CAN matrix and its generator, the in-house Cyphal stack, the packing of the messages that drive, the messages and topics of the Linux applications, the contract between the STM32 bootloader and the application, and the Cyphal flashing client that serves an application image to the bootloader (SW-01). It was called Nexus-CAN-Utils up to v0.1.0.
 
 Part of NEXUS. The definition, decisions and phase plan live in
 [Nexus-Platform](https://github.com/BaslyHedi/Nexus-Platform); this repository cites decision IDs (`HW-nn`, `SW-nn`) from there and never restates them.
@@ -13,10 +13,12 @@ Part of NEXUS. The definition, decisions and phase plan live in
 |---|---|---|
 | `matrix/`, `generator/` | the CAN matrix, and the generator of its C header and its table | every program on the bus |
 | [`cyphal/`](cyphal/README.md) | the in-house Cyphal stack, header-only C++17 | the bootloader, the application |
+| [`drive/`](drive/README.md) | the packing of the messages that drive, header-only C++17 | the application, the vehicle gateway |
+| [`proto/`](proto/README.md) | the Protobuf messages and the MQTT topics between the Linux applications | the applications of the Linux-Node, later the laptop |
 | [`stm32/`](stm32/README.md) | the memory map, the version record, the hand-off record, the start record, the image tool | the bootloader, the application |
 | `tests/` | the CMake project of the C and C++ tests | - |
 | `third_party/` | doctest, for the tests only | - |
-| `docs/` | the table of the matrix, the bit timing, the flashing sequence, the software requirements | - |
+| `docs/` | the tables of the matrix and of the MQTT topics, the bit timing, the flashing sequence, the software requirements | - |
 
 Only what two programs share belongs here. Nothing here depends on another NEXUS repository.
 
@@ -31,7 +33,7 @@ bootloader and the application then move to the new tag together**: no build see
 
 - Software element: the flashing client (Nexus-Physical-02-05). The software requirements derived from its requirements are in [`docs/requirements.md`](docs/requirements.md).
 - Interface definition: the CAN matrix, which is not a software element: [`matrix/nexus.yaml`](matrix/nexus.yaml), readable as [`docs/can-matrix.md`](docs/can-matrix.md), with the reasons of the bit timing in [`docs/bus-timing.md`](docs/bus-timing.md). The bus requirement that cites it is Nexus-Physical-04-R006.
-- Decisions: SW-02 (the Cyphal stack), SW-12 (the memory map in one C header), SW-14 (the matrix and its generator), SW-15 (the test messages), SW-16 (the status codes), SW-17 (the length and the CRC of an image), SW-18 (the hand-off record), SW-22 (this repository) and SW-24 (the start record and its status code). SW-01 (OpenCyphal) governs the flashing client, not implemented yet.
+- Decisions: SW-02 (the Cyphal stack), SW-12 (the memory map in one C header), SW-14 (the matrix and its generator), SW-15 (the test messages), SW-16 (the status codes), SW-17 (the length and the CRC of an image), SW-18 (the hand-off record), SW-22 (this repository), SW-24 (the start record and its status code), SW-25 (the messages that drive), SW-27 and SW-36 (the MQTT topics), SW-29 (the Protobuf messages) and SW-35 (the CAN messages and commands that drive). SW-01 (OpenCyphal) governs the flashing client, not implemented yet.
 
 ## Changing the matrix
 
@@ -43,7 +45,18 @@ python3 generator/generate.py --header build/nexus_can_matrix.h   # the C header
 python3 -m unittest discover -s generator/tests
 ```
 
+## Changing the application messages
+
+Edit `proto/nexus/v1/drive.proto` or `proto/topics.yaml`, then:
+
+```bash
+python3 generator/topics.py --write                     # docs/mqtt-topics.md
+python3 -m unittest discover -s generator/tests         # with protoc and rustc, if installed
+```
+
 ## Tests
+
+They need PyYAML too, since the build generates the header of the matrix.
 
 ```bash
 git submodule update --init

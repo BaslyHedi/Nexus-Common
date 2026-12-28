@@ -17,8 +17,10 @@ jobs:
         with:
           submodules: true
       - run: pip install --break-system-packages PyYAML==6.0.3
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: python3 -m unittest discover -s generator/tests
       - run: python3 generator/generate.py --check
+      - run: python3 generator/topics.py --check
       - run: cmake -S tests -B build && cmake --build build
       - run: ctest --test-dir build --output-on-failure
 

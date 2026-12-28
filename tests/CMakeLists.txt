@@ -15,17 +15,26 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_subdirectory(${_root}/cyphal cyphal)
 add_subdirectory(${_root}/stm32 stm32)
+add_subdirectory(${_root}/drive drive)
+
+# The header of the matrix, as each consumer generates it (needs PyYAML).
+set(_matrix_header ${CMAKE_CURRENT_BINARY_DIR}/generated/nexus_can_matrix.h)
+add_custom_command(OUTPUT ${_matrix_header}
+  COMMAND ${Python3_EXECUTABLE} ${_root}/generator/generate.py --header ${_matrix_header}
+  DEPENDS ${_root}/generator/generate.py ${_root}/matrix/nexus.yaml VERBATIM)
 
 # One source per line: a new test file adds one line here.
 add_executable(common_tests
   main.cpp
   contract_checks.c
+  ${_matrix_header}
   ${_root}/cyphal/tests/transfer_crc_checks.cpp
   ${_root}/cyphal/tests/transport_tests.cpp
-  ${_root}/cyphal/tests/types_tests.cpp)
-target_include_directories(common_tests PRIVATE ${_root}/stm32/reference)
+  ${_root}/cyphal/tests/types_tests.cpp
+  ${_root}/drive/tests/messages_tests.cpp)
+target_include_directories(common_tests PRIVATE ${_root}/stm32/reference ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_include_directories(common_tests SYSTEM PRIVATE ${_root}/third_party/doctest)
-target_link_libraries(common_tests PRIVATE nexus_cyphal nexus_stm32)
+target_link_libraries(common_tests PRIVATE nexus_cyphal nexus_stm32 nexus_drive)
 # The sanitizers: what a target would do silently fails here.
 target_compile_options(common_tests PRIVATE -g -Wall -Wextra -Wconversion -Wshadow -Werror
   -fsanitize=address,undefined -fno-sanitize-recover=all)
